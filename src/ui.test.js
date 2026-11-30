@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 import * as numbers from './numbers.js';
 import * as comparison from './comparison.js';
 import * as dates from './dates.js';
+import * as vocabulary from './vocabulary.js';
 
 const html = (await readFile(new URL('../index.html', import.meta.url), 'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 const script = (await readFile(new URL('./main.js', import.meta.url), 'utf8')).replace(/^import .*;\n/gm, '');
@@ -12,7 +13,7 @@ const script = (await readFile(new URL('./main.js', import.meta.url), 'utf8')).r
 function setup(hash = '#numbers') {
   const window = new Window({ url: `http://localhost/${hash}`, settings: { enableJavaScriptEvaluation: true, suppressInsecureJavaScriptEnvironmentWarning: true, disableCSSFileLoading: true, disableJavaScriptFileLoading: true } });
   window.document.write(html);
-  Object.assign(window, numbers, comparison, dates);
+  Object.assign(window, numbers, comparison, dates, vocabulary);
   window.eval(script + '\nwindow.exerciseTest = { items: () => exercises, lesson: () => lesson, selectLesson };');
   return { window, document: window.document, state: window.exerciseTest };
 }
@@ -136,5 +137,32 @@ test('lesson switching preserves separate progress and updates controls', async 
     state.selectLesson();
     assert.equal(document.querySelector('#total-correct').textContent, '1');
     assert.equal(document.querySelector('#date-filter').hidden, true);
+  } finally { await window.happyDOM.close(); }
+});
+
+test('vocabulary goes from Japanese to English and back', async () => {
+  const { window, document, state } = setup('#vocabulary');
+  try {
+    assert.equal(document.querySelector('#number-range').hidden, true);
+    assert.match(document.querySelector('#japanese-mode').textContent, /Japanese/);
+    for (const mode of ['numerals', 'kanji']) {
+      document.querySelector(`[data-mode="${mode}"]`).click();
+      assert.equal(state.items().length, 6);
+      state.items().forEach((item, index) => {
+        const { word } = item;
+        const prompt = mode === 'kanji' ? word.kanji ?? word.hiragana ?? word.katakana : word.english[0];
+        assert.equal(document.querySelector(`#row-${index} .number-prompt`).textContent, prompt);
+        const reading = document.querySelector(`#row-${index} .number-reading`);
+        assert.equal(reading?.textContent, mode === 'kanji' && word.kanji ? word.hiragana : undefined);
+        document.querySelector(`#answer-${index}`).value = vocabulary.vocabularyExpectedAnswer(word, mode);
+        clickCheck(window, document, index);
+        assert.ok(item.correct, `${word.id} ${mode}`);
+      });
+    }
+    document.querySelector('#new-set').click();
+    document.querySelector('#answer-0').value = 'wrong';
+    clickCheck(window, document, 0);
+    document.querySelector('#row-0 .show-answer').click();
+    assert.equal(document.querySelector('#comparison-0').hidden, false);
   } finally { await window.happyDOM.close(); }
 });
